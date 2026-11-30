@@ -60,6 +60,7 @@ import com.racepocket.app.ui.CardBox
 import com.racepocket.app.ui.Divider
 import com.racepocket.app.ui.EmptyBox
 import com.racepocket.app.ui.ErrorBox
+import com.racepocket.app.ui.FitText
 import com.racepocket.app.ui.Flag
 import com.racepocket.app.ui.Fmt
 import com.racepocket.app.ui.Load
@@ -130,28 +131,28 @@ fun StandingsScreen(nav: NavHostController) {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         if (teams.isEmpty() && drivers.isEmpty()) EmptyBox(stringResource(R.string.no_standings))
                         if (teams.isNotEmpty()) CardBox(padding = 0.dp) {
-                            StandingsHeader(stringResource(R.string.constructors))
+                            StandingsHeader(stringResource(R.string.constructors), stringResource(R.string.team), prevTeams.isNotEmpty())
                             val max = teams.maxOf { it.points.toDoubleOrNull() ?: 0.0 }.coerceAtLeast(1.0)
                             teams.forEach { t ->
                                 Divider()
                                 Column {
-                                    RankRow(
-                                        t.pos, teamColor(t.team.color), t.team.flag, t.team.name, null, Fmt.points(t.points), extra = "${t.wins}",
-                                        delta = posDelta(t.pos, prevTeams[t.team.id]), showDelta = prevTeams.isNotEmpty()
+                                    StandingRow(
+                                        t.pos, teamColor(t.team.color), t.team.flag, t.team.name, null, Fmt.points(t.points), "${t.wins}",
+                                        posDelta(t.pos, prevTeams[t.team.id]), prevTeams.isNotEmpty()
                                     )
-                                    Box(Modifier.padding(start = if (prevTeams.isNotEmpty()) 96.dp else 60.dp, end = 14.dp, bottom = 8.dp).fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(p.card2)) {
+                                    Box(Modifier.padding(start = ST_PAD + ST_POS + (if (prevTeams.isNotEmpty()) ST_DELTA else 0.dp), end = ST_PAD, bottom = 8.dp).fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(p.card2)) {
                                         Box(Modifier.fillMaxWidth(((t.points.toDoubleOrNull() ?: 0.0) / max).toFloat()).height(4.dp).background(teamColor(t.team.color)))
                                     }
                                 }
                             }
                         }
                         if (drivers.isNotEmpty()) CardBox(padding = 0.dp) {
-                            StandingsHeader(stringResource(R.string.drivers))
+                            StandingsHeader(stringResource(R.string.drivers), stringResource(R.string.driver), prevDrivers.isNotEmpty())
                             drivers.forEach { d ->
                                 Divider()
-                                RankRow(
-                                    d.pos, teamColor(d.team?.color ?: 0xFF8A929C), d.driver.flag, d.driver.name, d.team?.name, Fmt.points(d.points), extra = "${d.wins}",
-                                    delta = posDelta(d.pos, prevDrivers[d.driver.id]), showDelta = prevDrivers.isNotEmpty()
+                                StandingRow(
+                                    d.pos, teamColor(d.team?.color ?: 0xFF8A929C), d.driver.flag, d.driver.name, d.team?.name, Fmt.points(d.points), "${d.wins}",
+                                    posDelta(d.pos, prevDrivers[d.driver.id]), prevDrivers.isNotEmpty()
                                 )
                             }
                         }
@@ -162,12 +163,56 @@ fun StandingsScreen(nav: NavHostController) {
     }
 }
 
+// Standings columns: the header and every row share these widths so values sit under their titles.
+private val ST_PAD = 14.dp
+private val ST_POS = 26.dp
+private val ST_DELTA = 24.dp
+private val ST_MARK = 34.dp
+private val ST_PTS = 44.dp
+private val ST_WINS = 36.dp
+
 @Composable
-private fun StandingsHeader(title: String) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.Bottom) {
-        Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = pal().text, modifier = Modifier.weight(1f))
-        Muted(stringResource(R.string.wins_short), 10.sp, Modifier.width(36.dp))
-        Muted(stringResource(R.string.pts), 10.sp, Modifier.width(36.dp))
+private fun StandingsHeader(title: String, nameLabel: String, showDelta: Boolean) {
+    val muted = pal().muted
+    Column(Modifier.fillMaxWidth().padding(horizontal = ST_PAD).padding(top = 10.dp, bottom = 6.dp)) {
+        Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = pal().text)
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.Bottom) {
+            Text(stringResource(R.string.pos_short), fontSize = 10.sp, color = muted, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.width(ST_POS))
+            if (showDelta) Box(Modifier.width(ST_DELTA))
+            Box(Modifier.width(ST_MARK))
+            Text(nameLabel, fontSize = 10.sp, color = muted, maxLines = 1, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.pts), fontSize = 10.sp, color = muted, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.width(ST_PTS))
+            Text(stringResource(R.string.wins_short), fontSize = 10.sp, color = muted, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.width(ST_WINS))
+        }
+    }
+}
+
+@Composable
+private fun StandingRow(
+    pos: String, color: androidx.compose.ui.graphics.Color, flag: String, title: String, subtitle: String?,
+    points: String, wins: String, delta: Int?, showDelta: Boolean
+) {
+    val p = pal()
+    Row(Modifier.fillMaxWidth().padding(horizontal = ST_PAD, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(pos, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = p.text, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.width(ST_POS))
+        if (showDelta) {
+            val d = delta ?: 0
+            Text(
+                when { d > 0 -> "▲$d"; d < 0 -> "▼${-d}"; else -> "" },
+                fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                color = if (d > 0) p.green else androidx.compose.ui.graphics.Color(0xFFFF4D4D),
+                modifier = Modifier.width(ST_DELTA)
+            )
+        }
+        Row(Modifier.width(ST_MARK), verticalAlignment = Alignment.CenterVertically) {
+            TeamBar(color); Box(Modifier.width(7.dp)); Flag(flag, 15.sp)
+        }
+        Column(Modifier.weight(1f)) {
+            FitText(title, 13.sp, fontWeight = FontWeight.SemiBold, color = p.text)
+            if (!subtitle.isNullOrBlank()) Muted(subtitle, 10.sp, maxLines = 1)
+        }
+        Mono(points, 13.sp, FontWeight.Bold, modifier = Modifier.width(ST_PTS), align = TextAlign.Center)
+        Mono(wins, 12.sp, FontWeight.Normal, p.muted, Modifier.width(ST_WINS), TextAlign.Center)
     }
 }
 
@@ -754,41 +799,48 @@ private fun Highlights(rd: RaceData) {
     }
 }
 
+private val RES_POS = 24.dp
+private val RES_MARK = 28.dp
+private val RES_GRID = 34.dp
+private val RES_TIME = 80.dp
+private val RES_PTS = 30.dp
+
 @Composable
 fun ResultsTable(rows: List<ResultRow>, showFastest: Boolean) {
     val p = pal()
     CardBox(padding = 0.dp) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Muted(stringResource(R.string.pos_short), 10.sp, Modifier.width(24.dp))
-            Muted(stringResource(R.string.driver), 10.sp, Modifier.weight(1f).padding(start = 30.dp))
-            Muted(stringResource(R.string.grid), 10.sp, Modifier.width(36.dp))
-            Muted(stringResource(R.string.time), 10.sp, Modifier.width(84.dp))
-            Muted(stringResource(R.string.pts), 10.sp, Modifier.width(26.dp))
+        // Header and rows share the same widths and alignment, so each value sits under its title.
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)) {
+            Text(stringResource(R.string.pos_short), fontSize = 10.sp, color = p.muted, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.width(RES_POS))
+            Text(stringResource(R.string.driver), fontSize = 10.sp, color = p.muted, maxLines = 1, modifier = Modifier.weight(1f).padding(start = RES_MARK))
+            Text(stringResource(R.string.grid), fontSize = 10.sp, color = p.muted, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.width(RES_GRID))
+            Text(stringResource(R.string.time), fontSize = 10.sp, color = p.muted, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.width(RES_TIME))
+            Text(stringResource(R.string.pts), fontSize = 10.sp, color = p.muted, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.width(RES_PTS))
         }
         rows.forEach { r ->
             Divider()
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(r.posText, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = p.text, modifier = Modifier.width(24.dp), textAlign = TextAlign.End)
-                Row(Modifier.width(30.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(r.posText, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = p.text, modifier = Modifier.width(RES_POS), textAlign = TextAlign.Center, maxLines = 1)
+                Row(Modifier.width(RES_MARK), verticalAlignment = Alignment.CenterVertically) {
                     TeamBar(teamColor(r.team.color)); Box(Modifier.width(4.dp)); Flag(r.driver.flag, 12.sp)
                 }
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text(r.driver.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.text, maxLines = 1)
+                        FitText(r.driver.name, 13.sp, Modifier.weight(1f, fill = false), p.text, FontWeight.SemiBold)
                         if (showFastest && r.fastestRank == 1) Text(
                             "VMR", fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, color = p.bg,
                             modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(p.purple).padding(horizontal = 4.dp, vertical = 1.dp)
                         )
                     }
-                    Muted(r.team.name, 10.sp)
+                    Muted(r.team.name, 10.sp, maxLines = 1)
                 }
-                Column(Modifier.width(36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.width(RES_GRID), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("${r.grid}", fontSize = 11.sp, color = p.text)
                     val delta = if (r.grid > 0 && r.position != null) r.grid - r.position!! else 0
                     if (delta != 0) Text(if (delta > 0) "▲$delta" else "▼${-delta}", fontSize = 9.sp, color = if (delta > 0) p.green else p.accentText)
                 }
-                Mono(resultTime(r), 11.sp, FontWeight.Normal, modifier = Modifier.width(84.dp), align = TextAlign.End)
-                Mono(Fmt.points(r.points).takeIf { it != "0" } ?: "", 12.sp, FontWeight.Bold, modifier = Modifier.width(26.dp), align = TextAlign.End)
+                Mono(resultTime(r), 11.sp, FontWeight.Normal, modifier = Modifier.width(RES_TIME), align = TextAlign.End)
+                Mono(Fmt.points(r.points).takeIf { it != "0" } ?: "", 12.sp, FontWeight.Bold, modifier = Modifier.width(RES_PTS), align = TextAlign.Center)
             }
         }
     }

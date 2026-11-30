@@ -52,6 +52,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -720,10 +721,13 @@ private fun LeadersGrid(l: SeasonLeaders) {
                         val first = list.firstOrNull()
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Flag(first?.driver?.flag ?: "", 14.sp)
-                            Text(first?.driver?.last ?: "—", fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = p.text, modifier = Modifier.weight(1f).padding(start = 6.dp), maxLines = 1)
-                            Mono("${first?.count ?: 0}", 18.sp, FontWeight.Bold)
+                            Text(
+                                first?.let { "${it.driver.last}(${it.count})" } ?: "—",
+                                fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = p.text,
+                                modifier = Modifier.padding(start = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        Muted(list.drop(1).joinToString(" · ") { "${it.driver.last} ${it.count}" }, 11.sp, maxLines = 1)
+                        Muted(list.drop(1).joinToString(" · ") { "${it.driver.last}(${it.count})" }, 11.sp, maxLines = 1)
                     }
                 }
             }

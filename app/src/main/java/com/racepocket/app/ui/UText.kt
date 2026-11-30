@@ -1,12 +1,15 @@
 package com.racepocket.app.ui
 
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -14,6 +17,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.sp
 import java.util.Locale
 import androidx.compose.material3.LocalTextStyle as M3TextStyle
 import androidx.compose.material3.Text as M3Text
@@ -65,4 +69,33 @@ fun Text(
     style: TextStyle = M3TextStyle.current
 ) {
     M3Text(text = text, modifier = modifier, color = color, fontSize = fontSize, fontWeight = fontWeight, textAlign = textAlign, maxLines = maxLines, style = style)
+}
+
+/**
+ * One-line text that keeps [fontSize] when it fits and otherwise steps down (0.5sp at a time,
+ * not below [minSize]) until the whole text fits the width it was given.
+ */
+@Composable
+fun FitText(
+    text: String,
+    fontSize: TextUnit,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
+    fontWeight: FontWeight? = null,
+    minSize: TextUnit = (fontSize.value * 0.7f).sp
+) {
+    val shown = upText(text)
+    val measurer = rememberTextMeasurer()
+    val base = M3TextStyle.current.copy(fontWeight = fontWeight)
+    BoxWithConstraints(modifier) {
+        val maxPx = constraints.maxWidth
+        val size = remember(shown, maxPx, fontSize, base) {
+            var s = fontSize.value
+            while (s > minSize.value &&
+                measurer.measure(shown, base.copy(fontSize = s.sp), maxLines = 1, softWrap = false).size.width > maxPx
+            ) s -= 0.5f
+            s.sp
+        }
+        M3Text(shown, color = color, fontSize = size, fontWeight = fontWeight, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+    }
 }

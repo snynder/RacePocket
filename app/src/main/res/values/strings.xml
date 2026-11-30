@@ -25,6 +25,7 @@
     <string name="sectors_approx">Sectors approximate</string>
     <string name="pos_short">POS</string>
     <string name="driver">Driver</string>
+    <string name="team">Team</string>
     <string name="gap_interval">Gap / Int</string>
     <string name="last_best">Last/Best</string>
     <string name="tyre">Tyre</string>
