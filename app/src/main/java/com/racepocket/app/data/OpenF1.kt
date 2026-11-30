@@ -146,6 +146,13 @@ object OpenF1 {
             Radio(ms(it.child("date").str()) ?: 0L, it.child("driver_number").int() ?: 0, it.child("recording_url").str() ?: return@mapNotNull null)
         }.sortedByDescending { it.t }
 
+    /** Qualifying: driver number -> [Q1, Q2, Q3] best laps in seconds (null where the driver did not set one). */
+    suspend fun qualiTimes(sk: Int): Map<Int, List<Double?>> =
+        Http.getJson("$B/session_result?session_key=$sk").arr().mapNotNull {
+            val n = it.child("driver_number").int() ?: return@mapNotNull null
+            n to it.child("duration").arr().map { x -> x.dbl() }
+        }.toMap()
+
     suspend fun sessionResult(sk: Int): List<SessionResult> =
         Http.getJson("$B/session_result?session_key=$sk").arr().map {
             val dur = it.child("duration").let { d -> d.dbl() ?: d.arr().lastOrNull { x -> x.dbl() != null }.dbl() }

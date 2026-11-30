@@ -17,6 +17,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.foundation.layout.size
+import com.racepocket.app.ui.DriverSheet
 import com.racepocket.app.ui.PullRefresh
 import com.racepocket.app.ui.Text
 import androidx.compose.runtime.Composable
@@ -621,14 +628,82 @@ data class RaceData(
     val pits: List<PitRow>
 )
 
+sealed interface DriverSheetState {
+    data object Loading : DriverSheetState
+    data object Missing : DriverSheetState
+    data class Ready(val detail: com.racepocket.app.data.live.DriverDetail) : DriverSheetState
+}
+
 class RaceVM(private val year: Int, private val round: Int) : BaseVM() {
     val data = MutableStateFlow<Load<RaceData>>(Load.Loading)
     val track = MutableStateFlow<TrackGeometry?>(null)
     val photos = MutableStateFlow<Map<String, String>>(emptyMap())
     val practice = MutableStateFlow<Load<List<Pair<String, List<Pair<OpenF1.SessionResult, OpenF1.Driver?>>>>>>(Load.Loading)
     private var practiceStarted = false
+    /** Driver sheet opened from the results (data comes from OpenF1, like the Replay). */
+    val sheet = MutableStateFlow<DriverSheetState?>(null)
+    private val replays = HashMap<String, ReplayData>()
+    private var sheetJob: kotlinx.coroutines.Job? = null
+    private var meetingCache: List<OpenF1.Session>? = null
 
     init { refresh() }
+
+    /** The OpenF1 sessions of this race weekend (OpenF1 starts in 2023). */
+    private suspend fun meetingSessions(): List<OpenF1.Session> {
+        meetingCache?.let { return it }
+        val r = data.value.valueOrNull?.race ?: return emptyList()
+        if (year < 2023) return emptyList()
+        val meeting = OpenF1.meetings(year).minByOrNull { m -> abs((m.start?.toEpochMilli() ?: 0L) - (r.sessions.firstOrNull()?.start?.toEpochMilli() ?: 0L)) }
+            ?: return emptyList()
+        return OpenF1.sessions(meeting.key).also { meetingCache = it }
+    }
+
+    /**
+     * Source rule for qualifying times: Jolpica first (official classification, every season since 1950),
+     * OpenF1 when Jolpica still has the times empty (it fills them in a few days after the race; OpenF1 has them
+     * right after the session, from 2023 on). Feeds the Quali tab and the Pole tile.
+     */
+    private fun fillQualiTimes() {
+        val ok = data.value as? Load.Ok<RaceData> ?: return
+        val quali = ok.value.quali
+        if (quali.isEmpty() || quali.any { it.best != null } || year < 2023) return
+        viewModelScope.launch {
+            val filled = runCatching {
+                val s = meetingSessions().firstOrNull { it.name == "Qualifying" } ?: return@runCatching null
+                val tla = OpenF1.drivers(s.key).associate { it.number to it.tla }
+                val times = OpenF1.qualiTimes(s.key).mapKeys { tla[it.key] }
+                fun t(x: Double?) = x?.let { fmtLap(it) }
+                quali.map { q -> times[q.driver.code]?.let { v -> q.copy(q1 = t(v.getOrNull(0)), q2 = t(v.getOrNull(1)), q3 = t(v.getOrNull(2))) } ?: q }
+            }.getOrNull() ?: return@launch
+            val now = data.value as? Load.Ok<RaceData> ?: return@launch
+            if (filled.any { it.best != null }) data.value = Load.Ok(now.value.copy(quali = filled))
+        }
+    }
+
+    /** Opens the driver sheet for [code] in the OpenF1 session [sessionName] ("Race", "Sprint"). */
+    fun openDriver(sessionName: String, code: String) {
+        sheetJob?.cancel()
+        sheet.value = DriverSheetState.Loading
+        sheetJob = viewModelScope.launch {
+            val result: DriverSheetState = try {
+                val rd = replays[sessionName] ?: meetingSessions().firstOrNull { it.name == sessionName }
+                    ?.let { s -> ReplayData.load(s).also { replays[sessionName] = it } }
+                val end = Long.MAX_VALUE / 4
+                val row = rd?.frame(end)?.rows?.firstOrNull { it.tla == code }
+                if (rd != null && row != null) DriverSheetState.Ready(rd.detail(end, row)) else DriverSheetState.Missing
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                DriverSheetState.Missing
+            }
+            sheet.value = result
+        }
+    }
+
+    fun closeDriver() {
+        sheetJob?.cancel()
+        sheet.value = null
+    }
 
     fun refresh() {
         load(data) {
@@ -640,6 +715,7 @@ class RaceVM(private val year: Int, private val round: Int) : BaseVM() {
             RaceData(race, results, quali, sprint, pits)
         }.invokeOnCompletion {
             val r = data.value.valueOrNull?.race ?: return@invokeOnCompletion
+            fillQualiTimes()
             viewModelScope.launch { if (year >= 2018) track.value = runCatching { Tracks.get(r.name, minOf(year, Year.now().value)) }.getOrNull() }
             viewModelScope.launch {
                 if (year >= 2018) photos.value = runCatching { com.racepocket.app.data.TI.drivers(year, r.name, "Race").mapNotNull { d -> d.photo?.let { d.code to it } }.toMap() }.getOrDefault(emptyMap())
@@ -651,16 +727,22 @@ class RaceVM(private val year: Int, private val round: Int) : BaseVM() {
         if (practiceStarted) return
         practiceStarted = true
         load(practice) {
-            val r = data.value.valueOrNull?.race ?: return@load emptyList()
             if (year < 2023) return@load emptyList()
-            val meeting = OpenF1.meetings(year).minByOrNull { m -> abs((m.start?.toEpochMilli() ?: 0L) - (r.sessions.firstOrNull()?.start?.toEpochMilli() ?: 0L)) }
-                ?: return@load emptyList()
-            val sessions = OpenF1.sessions(meeting.key).filter { it.name.startsWith("Practice") || it.name == "Sprint Qualifying" || it.name == "Sprint Shootout" }
+            val sessions = meetingSessions().filter { it.name.startsWith("Practice") || it.name == "Sprint Qualifying" || it.name == "Sprint Shootout" }
             sessions.map { s ->
                 val drivers = OpenF1.drivers(s.key).associateBy { it.number }
                 s.name to OpenF1.sessionResult(s.key).map { it to drivers[it.driver] }
             }
         }
+    }
+}
+
+/** Bottom sheet for the driver panel while it loads, or when OpenF1 has nothing for that session. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun InfoSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = pal().card) {
+        Box(Modifier.fillMaxWidth().padding(16.dp).padding(bottom = 24.dp)) { content() }
     }
 }
 
@@ -670,11 +752,20 @@ fun RaceScreen(nav: NavHostController, year: Int, round: Int, settings: AppSetti
     val data by vm.data.collectAsState()
     val track by vm.track.collectAsState()
     val practice by vm.practice.collectAsState()
+    val sheet by vm.sheet.collectAsState()
     var tab by rememberSaveable { mutableIntStateOf(initialTab) }
     // opened straight on the practice tab (from a notification): load it once the race is known
     val raceLoaded = data is Load.Ok
     androidx.compose.runtime.LaunchedEffect(raceLoaded) { if (raceLoaded && tab == 4) vm.loadPractice() }
     val p = pal()
+    val onRaceDriver: ((ResultRow) -> Unit)? = if (year >= 2023) ({ r -> vm.openDriver("Race", r.driver.code) }) else null
+    val onSprintDriver: ((ResultRow) -> Unit)? = if (year >= 2023) ({ r -> vm.openDriver("Sprint", r.driver.code) }) else null
+    when (val sh = sheet) {
+        is DriverSheetState.Ready -> DriverSheet(sh.detail) { vm.closeDriver() }
+        DriverSheetState.Loading -> InfoSheet({ vm.closeDriver() }) { LoadingBox() }
+        DriverSheetState.Missing -> InfoSheet({ vm.closeDriver() }) { EmptyBox(stringResource(R.string.driver_data_missing)) }
+        null -> {}
+    }
     PullRefresh(vm, { vm.refresh() }) {
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             when (val d = data) {
@@ -718,9 +809,9 @@ fun RaceScreen(nav: NavHostController, year: Int, round: Int, settings: AppSetti
                         PillRow(tabs.map { it.second }, tabs.indexOfFirst { it.first == tab }.coerceAtLeast(0)) { i -> tab = tabs[i].first; if (tab == 4) vm.loadPractice() }
                     }
                     when (tab) {
-                        0 -> compactItem { if (rd.results.isEmpty()) EmptyBox(stringResource(R.string.results_soon)) else ResultsTable(rd.results, true) }
+                        0 -> compactItem { if (rd.results.isEmpty()) EmptyBox(stringResource(R.string.results_soon)) else ResultsTable(rd.results, true, onRaceDriver) }
                         1 -> compactItem { if (rd.quali.isEmpty()) EmptyBox(stringResource(R.string.results_soon)) else QualiTable(rd.quali) }
-                        2 -> compactItem { ResultsTable(rd.sprint, false) }
+                        2 -> compactItem { ResultsTable(rd.sprint, false, onSprintDriver) }
                         3 -> compactItem {
                             val grid = rd.results.filter { it.grid > 0 }.sortedBy { it.grid }
                             if (grid.isEmpty()) EmptyBox(stringResource(R.string.results_soon)) else CardBox(padding = 0.dp) {
@@ -783,16 +874,23 @@ private fun Highlights(rd: RaceData) {
     val pole = rd.quali.firstOrNull()
     val fl = rd.results.firstOrNull { it.fastestRank == 1 }
     val gainer = rd.results.filter { it.grid > 0 && it.classified }.maxByOrNull { it.grid - (it.position ?: 0) }
+    val poleLabel = stringResource(R.string.pole)
+    val fastestLabel = stringResource(R.string.fastest_lap)
+    val purpleColor = pal().purple
     val tiles = listOfNotNull(
         winner?.let { Triple(stringResource(R.string.winner), it.driver, it.time ?: "") },
         pole?.let { Triple(stringResource(R.string.pole), it.driver, it.best ?: "") },
-        fl?.let { Triple(stringResource(R.string.fastest_lap), it.driver, (it.fastestTime ?: "") + (it.fastestLap?.let { l -> " · V$l" } ?: "")) },
+        fl?.let { Triple(stringResource(R.string.fastest_lap), it.driver, (it.fastestTime ?: "") + (it.fastestLap?.let { l -> " · " + stringResource(R.string.lap_n, l) } ?: "")) },
         gainer?.takeIf { it.grid - (it.position ?: 0) > 0 }?.let { Triple(stringResource(R.string.most_gained), it.driver, "P${it.grid} → P${it.position}") }
     )
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         tiles.chunked(2).forEach { row ->
             Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { (label, drv, sub) -> StatTile(label.uppercase(), drv.last, Modifier.weight(1f).fillMaxHeight(), sub, drv.flag) }
+                row.forEach { (label, drv, sub) ->
+                    // pole and fastest lap times in purple, like the timing screens
+                    val purple = label == poleLabel || label == fastestLabel
+                    StatTile(label.uppercase(), drv.last, Modifier.weight(1f).fillMaxHeight(), sub, drv.flag, subColor = if (purple) purpleColor else null)
+                }
                 if (row.size == 1) Box(Modifier.weight(1f))
             }
         }
@@ -806,7 +904,7 @@ private val RES_TIME = 80.dp
 private val RES_PTS = 30.dp
 
 @Composable
-fun ResultsTable(rows: List<ResultRow>, showFastest: Boolean) {
+fun ResultsTable(rows: List<ResultRow>, showFastest: Boolean, onDriver: ((ResultRow) -> Unit)? = null) {
     val p = pal()
     CardBox(padding = 0.dp) {
         // Header and rows share the same widths and alignment, so each value sits under its title.
@@ -819,7 +917,10 @@ fun ResultsTable(rows: List<ResultRow>, showFastest: Boolean) {
         }
         rows.forEach { r ->
             Divider()
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth().then(if (onDriver != null) Modifier.clickable { onDriver(r) } else Modifier).padding(horizontal = 8.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(r.posText, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = p.text, modifier = Modifier.width(RES_POS), textAlign = TextAlign.Center, maxLines = 1)
                 Row(Modifier.width(RES_MARK), verticalAlignment = Alignment.CenterVertically) {
                     TeamBar(teamColor(r.team.color)); Box(Modifier.width(4.dp)); Flag(r.driver.flag, 12.sp)
@@ -827,9 +928,10 @@ fun ResultsTable(rows: List<ResultRow>, showFastest: Boolean) {
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         FitText(r.driver.name, 13.sp, Modifier.weight(1f, fill = false), p.text, FontWeight.SemiBold)
-                        if (showFastest && r.fastestRank == 1) Text(
-                            "VMR", fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, color = p.bg,
-                            modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(p.purple).padding(horizontal = 4.dp, vertical = 1.dp)
+                        // fastest lap of the race: purple stopwatch (the time is in the Fastest lap tile)
+                        if (showFastest && r.fastestRank == 1) Icon(
+                            Icons.Filled.Timer, contentDescription = stringResource(R.string.fastest_lap),
+                            tint = p.purple, modifier = Modifier.size(14.dp)
                         )
                     }
                     Muted(r.team.name, 10.sp, maxLines = 1)

@@ -9,6 +9,12 @@ import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Star
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.racepocket.app.data.Updater
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -147,6 +153,18 @@ fun AppRoot(settings: AppSettings) {
         bar.map { Tab(it.route, it.tabLabel, it.icon) } +
         Tab(Routes.MORE, R.string.nav_more, Icons.Filled.Menu)
     val p = pal()
+    // New-version check: when the app comes to the front (on any screen) and every 10 minutes while it stays open,
+    // so a release published with the app already open still shows the banner on Home.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val latestSettings by rememberUpdatedState(settings)
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                Updater.check(latestSettings, silent = true)
+                delay(10 * 60 * 1000L)
+            }
+        }
+    }
     Scaffold(
         containerColor = p.bg,
         bottomBar = {

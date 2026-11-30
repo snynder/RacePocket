@@ -357,7 +357,7 @@ fun Avatar(url: String?, initials: String, size: Dp, border: Color) {
 }
 
 @Composable
-fun StatTile(label: String, value: String, modifier: Modifier = Modifier, sub: String? = null, flag: String = "", color: Color? = null, suffix: String? = null) {
+fun StatTile(label: String, value: String, modifier: Modifier = Modifier, sub: String? = null, flag: String = "", color: Color? = null, suffix: String? = null, subColor: Color? = null) {
     val p = pal()
     Column(modifier.clip(RoundedCornerShape(12.dp)).background(color ?: p.card).padding(horizontal = 10.dp, vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
         Text(label, fontSize = 10.sp, color = p.muted, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -366,7 +366,7 @@ fun StatTile(label: String, value: String, modifier: Modifier = Modifier, sub: S
             Text(value, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (suffix != null) Text(suffix, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
         }
-        if (!sub.isNullOrBlank()) Text(sub, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (!sub.isNullOrBlank()) Text(sub, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = subColor ?: p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

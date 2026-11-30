@@ -319,4 +319,5 @@
     <string name="bottom_bar_note">Início e Mais ficam sempre nas pontas. Escolha até %1$d atalhos entre eles.</string>
     <string name="bottom_bar_full">A barra está cheia (%1$d atalhos). Remova um para adicionar outro.</string>
     <string name="fixed">Fixo</string>
+    <string name="driver_data_missing">Ainda não há dados de voltas deste piloto nesta sessão.</string>
 </resources>

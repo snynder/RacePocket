@@ -320,4 +320,5 @@
     <string name="bottom_bar_note">Home and More stay at the ends. Pick up to %1$d shortcuts between them.</string>
     <string name="bottom_bar_full">The bar is full (%1$d shortcuts). Remove one to add another.</string>
     <string name="fixed">Fixed</string>
+    <string name="driver_data_missing">No lap data for this driver in this session yet.</string>
 </resources>

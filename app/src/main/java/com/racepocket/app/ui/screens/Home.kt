@@ -303,12 +303,7 @@ fun HomeScreen(nav: NavHostController, settings: AppSettings) {
     LaunchedEffect(current != null) { vm.watchLive(current != null) }
     val dot = current?.let { liveDotState(it.second, liveView, now) }
     val update by Updater.state.collectAsState()
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle) {
-        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) Updater.check(settings, silent = true) }
-        lifecycle.addObserver(obs)
-        onDispose { lifecycle.removeObserver(obs) }
-    }
+    // the check for a new version runs in AppRoot, for the whole app
 
     PullRefresh(vm, { vm.refresh() }) {
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -727,7 +722,13 @@ private fun LeadersGrid(l: SeasonLeaders) {
                                 modifier = Modifier.padding(start = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Muted(list.drop(1).joinToString(" · ") { "${it.driver.last}(${it.count})" }, 11.sp, maxLines = 1)
+                        // 2nd and 3rd one per line, so the names are never cut; always two lines so the cards keep the same height
+                        Column {
+                            (1..2).forEach { i ->
+                                val o = list.getOrNull(i)
+                                Muted(o?.let { "${it.driver.last}(${it.count})" } ?: "", 11.sp, maxLines = 1)
+                            }
+                        }
                     }
                 }
             }

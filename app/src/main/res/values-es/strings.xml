@@ -319,4 +319,5 @@
     <string name="bottom_bar_note">Inicio y Más quedan siempre en los extremos. Elige hasta %1$d atajos entre ellos.</string>
     <string name="bottom_bar_full">La barra está llena (%1$d atajos). Quita uno para añadir otro.</string>
     <string name="fixed">Fijo</string>
+    <string name="driver_data_missing">Aún no hay datos de vueltas de este piloto en esta sesión.</string>
 </resources>
