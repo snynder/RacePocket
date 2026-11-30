@@ -171,7 +171,7 @@ fun StandingsScreen(nav: NavHostController) {
 }
 
 // Standings columns: the header and every row share these widths so values sit under their titles.
-private val ST_PAD = 14.dp
+internal val ST_PAD = 14.dp
 private val ST_POS = 26.dp
 private val ST_DELTA = 24.dp
 private val ST_MARK = 34.dp
@@ -180,24 +180,30 @@ private val ST_WINS = 36.dp
 
 @Composable
 private fun StandingsHeader(title: String, nameLabel: String, showDelta: Boolean) {
-    val muted = pal().muted
     Column(Modifier.fillMaxWidth().padding(horizontal = ST_PAD).padding(top = 10.dp, bottom = 6.dp)) {
         Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = pal().text)
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.Bottom) {
-            Text(stringResource(R.string.pos_short), fontSize = 10.sp, color = muted, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.width(ST_POS))
-            if (showDelta) Box(Modifier.width(ST_DELTA))
-            Box(Modifier.width(ST_MARK))
-            Text(nameLabel, fontSize = 10.sp, color = muted, maxLines = 1, modifier = Modifier.weight(1f))
-            Text(stringResource(R.string.pts), fontSize = 10.sp, color = muted, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.width(ST_PTS))
-            Text(stringResource(R.string.wins_short), fontSize = 10.sp, color = muted, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.width(ST_WINS))
-        }
+        StandingsColumns(nameLabel, showDelta, Modifier.padding(top = 6.dp))
     }
 }
 
+/** Column titles: POS · Driver/Team (starting at the team bar, where the column begins) · PTS · W. */
 @Composable
-private fun StandingRow(
+fun StandingsColumns(nameLabel: String, showDelta: Boolean, modifier: Modifier = Modifier, showWins: Boolean = true) {
+    val muted = pal().muted
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+        Text(stringResource(R.string.pos_short), fontSize = 10.sp, color = muted, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.width(ST_POS))
+        if (showDelta) Box(Modifier.width(ST_DELTA))
+        Text(nameLabel, fontSize = 10.sp, color = muted, maxLines = 1, modifier = Modifier.weight(1f))
+        Text(stringResource(R.string.pts), fontSize = 10.sp, color = muted, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.width(ST_PTS))
+        if (showWins) Text(stringResource(R.string.wins_short), fontSize = 10.sp, color = muted, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.width(ST_WINS))
+    }
+}
+
+/** One standings line; [wins] null leaves out the wins column (Home cards). */
+@Composable
+fun StandingRow(
     pos: String, color: androidx.compose.ui.graphics.Color, flag: String, title: String, subtitle: String?,
-    points: String, wins: String, delta: Int?, showDelta: Boolean
+    points: String, wins: String?, delta: Int?, showDelta: Boolean
 ) {
     val p = pal()
     Row(Modifier.fillMaxWidth().padding(horizontal = ST_PAD, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -219,7 +225,7 @@ private fun StandingRow(
             if (!subtitle.isNullOrBlank()) Muted(subtitle, 10.sp, maxLines = 1)
         }
         Mono(points, 13.sp, FontWeight.Bold, modifier = Modifier.width(ST_PTS), align = TextAlign.Center)
-        Mono(wins, 12.sp, FontWeight.Normal, p.muted, Modifier.width(ST_WINS), TextAlign.Center)
+        if (wins != null) Mono(wins, 12.sp, FontWeight.Normal, p.muted, Modifier.width(ST_WINS), TextAlign.Center)
     }
 }
 
@@ -878,7 +884,7 @@ private fun Highlights(rd: RaceData) {
     val fastestLabel = stringResource(R.string.fastest_lap)
     val purpleColor = pal().purple
     val tiles = listOfNotNull(
-        winner?.let { Triple(stringResource(R.string.winner), it.driver, it.time ?: "") },
+        winner?.let { Triple(stringResource(R.string.winner), it.driver, it.time?.let { t -> Fmt.raceTime(t) } ?: "") },
         pole?.let { Triple(stringResource(R.string.pole), it.driver, it.best ?: "") },
         fl?.let { Triple(stringResource(R.string.fastest_lap), it.driver, (it.fastestTime ?: "") + (it.fastestLap?.let { l -> " · " + stringResource(R.string.lap_n, l) } ?: "")) },
         gainer?.takeIf { it.grid - (it.position ?: 0) > 0 }?.let { Triple(stringResource(R.string.most_gained), it.driver, "P${it.grid} → P${it.position}") }
@@ -912,7 +918,7 @@ fun ResultsTable(rows: List<ResultRow>, showFastest: Boolean, onDriver: ((Result
             Text(stringResource(R.string.pos_short), fontSize = 10.sp, color = p.muted, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.width(RES_POS))
             Text(stringResource(R.string.driver), fontSize = 10.sp, color = p.muted, maxLines = 1, modifier = Modifier.weight(1f).padding(start = RES_MARK))
             Text(stringResource(R.string.grid), fontSize = 10.sp, color = p.muted, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.width(RES_GRID))
-            Text(stringResource(R.string.time), fontSize = 10.sp, color = p.muted, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.width(RES_TIME))
+            Text(stringResource(R.string.time), fontSize = 10.sp, color = p.muted, maxLines = 1, modifier = Modifier.width(RES_TIME).padding(start = 6.dp))
             Text(stringResource(R.string.pts), fontSize = 10.sp, color = p.muted, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.width(RES_PTS))
         }
         rows.forEach { r ->
@@ -941,7 +947,7 @@ fun ResultsTable(rows: List<ResultRow>, showFastest: Boolean, onDriver: ((Result
                     val delta = if (r.grid > 0 && r.position != null) r.grid - r.position!! else 0
                     if (delta != 0) Text(if (delta > 0) "▲$delta" else "▼${-delta}", fontSize = 9.sp, color = if (delta > 0) p.green else p.accentText)
                 }
-                Mono(resultTime(r), 11.sp, FontWeight.Normal, modifier = Modifier.width(RES_TIME), align = TextAlign.End)
+                Mono(resultTime(r), 11.sp, FontWeight.Normal, modifier = Modifier.width(RES_TIME).padding(start = 6.dp), align = TextAlign.Start)
                 Mono(Fmt.points(r.points).takeIf { it != "0" } ?: "", 12.sp, FontWeight.Bold, modifier = Modifier.width(RES_PTS), align = TextAlign.Center)
             }
         }

@@ -90,6 +90,7 @@ import com.racepocket.app.ui.CardBox
 import com.racepocket.app.ui.Avatar
 import com.racepocket.app.ui.Divider
 import com.racepocket.app.ui.ErrorBox
+import com.racepocket.app.ui.FitText
 import com.racepocket.app.ui.Flag
 import com.racepocket.app.ui.Fmt
 import com.racepocket.app.ui.Load
@@ -396,12 +397,15 @@ fun HomeScreen(nav: NavHostController, settings: AppSettings) {
 
                     if (data.drivers.isNotEmpty()) item {
                         CardBox(padding = 0.dp) {
-                            Box(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) { SectionTitle(stringResource(R.string.drivers_top10)) }
+                            Column(Modifier.padding(horizontal = 14.dp).padding(top = 10.dp, bottom = 6.dp)) {
+                                SectionTitle(stringResource(R.string.drivers_top10))
+                                StandingsColumns(stringResource(R.string.driver), data.prevDrivers.isNotEmpty(), Modifier.padding(top = 6.dp), showWins = false)
+                            }
                             data.drivers.take(10).forEach { d ->
                                 Divider()
-                                RankRow(
-                                    d.pos, teamColor(d.team?.color ?: 0xFF8A929C), d.driver.flag, d.driver.name, d.team?.name, Fmt.points(d.points),
-                                    delta = posDelta(d.pos, data.prevDrivers[d.driver.id]), showDelta = data.prevDrivers.isNotEmpty()
+                                StandingRow(
+                                    d.pos, teamColor(d.team?.color ?: 0xFF8A929C), d.driver.flag, d.driver.name, d.team?.name, Fmt.points(d.points), null,
+                                    posDelta(d.pos, data.prevDrivers[d.driver.id]), data.prevDrivers.isNotEmpty()
                                 )
                             }
                             SeeAllFooter(stringResource(R.string.see_full_drivers)) { nav.goTab(Routes.STANDINGS) }
@@ -409,12 +413,15 @@ fun HomeScreen(nav: NavHostController, settings: AppSettings) {
                     }
                     if (data.teams.isNotEmpty()) item {
                         CardBox(padding = 0.dp) {
-                            Box(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) { SectionTitle(stringResource(R.string.constructors)) }
+                            Column(Modifier.padding(horizontal = 14.dp).padding(top = 10.dp, bottom = 6.dp)) {
+                                SectionTitle(stringResource(R.string.constructors))
+                                StandingsColumns(stringResource(R.string.team), data.prevTeams.isNotEmpty(), Modifier.padding(top = 6.dp), showWins = false)
+                            }
                             data.teams.take(11).forEach { t ->
                                 Divider()
-                                RankRow(
-                                    t.pos, teamColor(t.team.color), t.team.flag, t.team.name, null, Fmt.points(t.points),
-                                    delta = posDelta(t.pos, data.prevTeams[t.team.id]), showDelta = data.prevTeams.isNotEmpty()
+                                StandingRow(
+                                    t.pos, teamColor(t.team.color), t.team.flag, t.team.name, null, Fmt.points(t.points), null,
+                                    posDelta(t.pos, data.prevTeams[t.team.id]), data.prevTeams.isNotEmpty()
                                 )
                             }
                             SeeAllFooter(stringResource(R.string.see_full_teams)) { nav.goTab(Routes.STANDINGS) }
@@ -722,13 +729,8 @@ private fun LeadersGrid(l: SeasonLeaders) {
                                 modifier = Modifier.padding(start = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis
                             )
                         }
-                        // 2nd and 3rd one per line, so the names are never cut; always two lines so the cards keep the same height
-                        Column {
-                            (1..2).forEach { i ->
-                                val o = list.getOrNull(i)
-                                Muted(o?.let { "${it.driver.last}(${it.count})" } ?: "", 11.sp, maxLines = 1)
-                            }
-                        }
+                        // 2nd and 3rd on one line; the font steps down when the names don't fit (e.g. VERSTAPPEN(13) · RUSSELL(10))
+                        FitText(list.drop(1).take(2).joinToString(" · ") { "${it.driver.last}(${it.count})" }, 11.sp, color = p.muted, minSize = 8.sp)
                     }
                 }
             }
@@ -781,7 +783,7 @@ private fun LastRaceCard(race: Race, results: List<ResultRow>, photos: Map<Strin
 
 @Composable
 fun resultTime(r: ResultRow): String = when {
-    r.time != null -> r.time
+    r.time != null -> Fmt.raceTime(r.time)
     r.status == "Finished" -> ""
     r.status.startsWith("+") || r.status == "Lapped" -> r.status
     r.classified -> r.status

@@ -436,6 +436,8 @@ object Fmt {
         if (a.month == b.month) String.format(loc(), "%02d–%s", a.dayOfMonth, dayMonth(b)) else "${dayMonth(a)}–${dayMonth(b)}"
     fun raceName(name: String): String = name.replace("Grand Prix", "GP")
     fun points(s: String): String = s.removeSuffix(".0")
+    /** Winner's total race time down to the second: "1:23:58.209" -> "1:23:58". Gaps (+31.476) and lap times keep their thousandths. */
+    fun raceTime(s: String): String = if (s.count { it == ':' } == 2) s.substringBefore('.') else s
 }
 
 @Composable
