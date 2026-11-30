@@ -326,4 +326,6 @@
     <string name="progress_note">Camp. = posición en el campeonato tras cada carrera. Los puntos incluyen la sprint.</string>
     <string name="progress_sprint">Sprint P%1$d</string>
     <string name="progress_none">Aún no hubo carreras esta temporada.</string>
+    <string name="offline_downloaded">Descargados: %1$d</string>
+    <string name="offline_failed">Fallaron: %1$d (inténtalo más tarde)</string>
 </resources>

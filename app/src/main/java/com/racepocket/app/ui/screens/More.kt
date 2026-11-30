@@ -446,10 +446,14 @@ private fun OfflineCard() {
                 Muted(stringResource(R.string.offline_progress, x.done, x.total), 11.sp, Modifier.padding(top = 6.dp))
             }
             else -> {
-                if (x is Offline.State.Done) Muted(
-                    if (x.failed == 0) stringResource(R.string.offline_done) else stringResource(R.string.offline_done_partial, x.failed),
-                    11.sp, Modifier.padding(top = 8.dp)
-                )
+                if (x is Offline.State.Done) Column(Modifier.padding(top = 8.dp)) {
+                    Muted(stringResource(R.string.offline_downloaded, x.saved), 11.sp)
+                    if (x.failed.isNotEmpty()) {
+                        Muted(stringResource(R.string.offline_failed, x.failed.size), 11.sp)
+                        // which ones, so a failure can be checked
+                        x.failed.forEach { Muted("· $it", 10.sp) }
+                    }
+                }
                 Text(
                     stringResource(R.string.offline_download), color = p.accentText, fontWeight = FontWeight.Bold, fontSize = 14.sp,
                     modifier = Modifier.padding(top = 10.dp).clickable { Offline.downloadSeason() }.padding(6.dp)

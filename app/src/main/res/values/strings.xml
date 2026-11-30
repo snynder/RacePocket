@@ -327,4 +327,6 @@
     <string name="progress_note">Champ. = championship position after each race. Points include the sprint.</string>
     <string name="progress_sprint">Sprint P%1$d</string>
     <string name="progress_none">No races yet this season.</string>
+    <string name="offline_downloaded">Downloaded: %1$d</string>
+    <string name="offline_failed">Failed: %1$d (try again later)</string>
 </resources>
