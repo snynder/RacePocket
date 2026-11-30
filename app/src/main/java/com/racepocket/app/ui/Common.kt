@@ -96,9 +96,10 @@ abstract class BaseVM : ViewModel() {
     private var pulling = false
     private val pullJobs = mutableListOf<Job>()
 
-    protected fun <T> load(target: MutableStateFlow<Load<T>>, block: suspend () -> T): Job {
-        val pull = pulling
-        val job = viewModelScope.launch(if (pull) FreshFetch() else EmptyCoroutineContext) {
+    /** [quiet]: like a pull, keep what is on screen (e.g. a cached copy) while it reloads, and on error. */
+    protected fun <T> load(target: MutableStateFlow<Load<T>>, quiet: Boolean = false, block: suspend () -> T): Job {
+        val pull = pulling || quiet
+        val job = viewModelScope.launch(if (pulling) FreshFetch() else EmptyCoroutineContext) {
             // on a pull, keep showing what is on screen until the new data arrives
             if (!pull || target.value !is Load.Ok) target.value = Load.Loading
             val r = try {
@@ -110,7 +111,7 @@ abstract class BaseVM : ViewModel() {
             }
             if (!(pull && r is Load.Err && target.value is Load.Ok)) target.value = r
         }
-        if (pull) pullJobs += job
+        if (pulling) pullJobs += job
         return job
     }
 

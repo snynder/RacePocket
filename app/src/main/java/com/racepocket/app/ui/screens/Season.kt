@@ -640,7 +640,13 @@ sealed interface DriverSheetState {
     data class Ready(val detail: com.racepocket.app.data.live.DriverDetail) : DriverSheetState
 }
 
+/** Races opened in this app session, so coming back shows them at once (and keeps the qualifying times from OpenF1). */
+private object RaceMemory {
+    val races = java.util.concurrent.ConcurrentHashMap<String, RaceData>()
+}
+
 class RaceVM(private val year: Int, private val round: Int) : BaseVM() {
+    private val key = "$year-$round"
     val data = MutableStateFlow<Load<RaceData>>(Load.Loading)
     val track = MutableStateFlow<TrackGeometry?>(null)
     val photos = MutableStateFlow<Map<String, String>>(emptyMap())
@@ -652,7 +658,10 @@ class RaceVM(private val year: Int, private val round: Int) : BaseVM() {
     private var sheetJob: kotlinx.coroutines.Job? = null
     private var meetingCache: List<OpenF1.Session>? = null
 
-    init { refresh() }
+    init {
+        RaceMemory.races[key]?.let { data.value = Load.Ok(it) }
+        refresh()
+    }
 
     /** The OpenF1 sessions of this race weekend (OpenF1 starts in 2023). */
     private suspend fun meetingSessions(): List<OpenF1.Session> {
@@ -682,7 +691,11 @@ class RaceVM(private val year: Int, private val round: Int) : BaseVM() {
                 quali.map { q -> times[q.driver.code]?.let { v -> q.copy(q1 = t(v.getOrNull(0)), q2 = t(v.getOrNull(1)), q3 = t(v.getOrNull(2))) } ?: q }
             }.getOrNull() ?: return@launch
             val now = data.value as? Load.Ok<RaceData> ?: return@launch
-            if (filled.any { it.best != null }) data.value = Load.Ok(now.value.copy(quali = filled))
+            if (filled.any { it.best != null }) {
+                val rd = now.value.copy(quali = filled)
+                RaceMemory.races[key] = rd
+                data.value = Load.Ok(rd)
+            }
         }
     }
 
@@ -712,13 +725,16 @@ class RaceVM(private val year: Int, private val round: Int) : BaseVM() {
     }
 
     fun refresh() {
-        load(data) {
+        load(data, quiet = data.value is Load.Ok) {
             val (raceFromResults, results) = Jolpica.raceResults(year, round)
             val race = raceFromResults ?: Jolpica.calendar(year).firstOrNull { it.round == round }
             val quali = runCatching { Jolpica.qualifying(year, round) }.getOrDefault(emptyList())
             val sprint = if (race?.isSprint == true) runCatching { Jolpica.sprintResults(year, round) }.getOrDefault(emptyList()) else emptyList()
             val pits = runCatching { Jolpica.pitStops(year, round) }.getOrDefault(emptyList())
-            RaceData(race, results, quali, sprint, pits)
+            // Jolpica still without qualifying times: keep the ones already taken from OpenF1
+            val known = RaceMemory.races[key]?.quali?.associateBy { it.driver.code }
+            val q = if (quali.none { it.best != null } && known != null) quali.map { x -> known[x.driver.code]?.takeIf { it.best != null } ?: x } else quali
+            RaceData(race, results, q, sprint, pits).also { RaceMemory.races[key] = it }
         }.invokeOnCompletion {
             val r = data.value.valueOrNull?.race ?: return@invokeOnCompletion
             fillQualiTimes()
