@@ -321,4 +321,10 @@
     <string name="bottom_bar_full">The bar is full (%1$d shortcuts). Remove one to add another.</string>
     <string name="fixed">Fixed</string>
     <string name="driver_data_missing">No lap data for this driver in this session yet.</string>
+    <string name="lap_short">L%1$d</string>
+    <string name="progress_result">Result</string>
+    <string name="progress_champ">Champ.</string>
+    <string name="progress_note">Champ. = championship position after each race. Points include the sprint.</string>
+    <string name="progress_sprint">Sprint P%1$d</string>
+    <string name="progress_none">No races yet this season.</string>
 </resources>

@@ -335,9 +335,7 @@ fun HomeScreen(nav: NavHostController, settings: AppSettings) {
                     }
                 }
             }
-            if (update is Updater.State.Available || update is Updater.State.Downloading || update is Updater.State.Ready) {
-                item { CardBox(color = pal().liveBg) { UpdateBox(settings, showUpToDate = false) } }
-            }
+            // the new-version banner is shown by AppRoot, above every screen
             when (val c = core) {
                 is Load.Loading -> item { LoadingBox() }
                 is Load.Err -> item { ErrorBox(c.error) { vm.refresh() } }

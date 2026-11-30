@@ -320,4 +320,10 @@
     <string name="bottom_bar_full">A barra está cheia (%1$d atalhos). Remova um para adicionar outro.</string>
     <string name="fixed">Fixo</string>
     <string name="driver_data_missing">Ainda não há dados de voltas deste piloto nesta sessão.</string>
+    <string name="lap_short">V%1$d</string>
+    <string name="progress_result">Resultado</string>
+    <string name="progress_champ">Camp.</string>
+    <string name="progress_note">Camp. = posição no campeonato após cada corrida. Os pontos incluem a sprint.</string>
+    <string name="progress_sprint">Sprint P%1$d</string>
+    <string name="progress_none">Ainda não houve corridas nesta temporada.</string>
 </resources>

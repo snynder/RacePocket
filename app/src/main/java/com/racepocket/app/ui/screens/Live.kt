@@ -557,7 +557,7 @@ class ReplayData(
             stints = stints[n].orEmpty().filter { it.lapStart <= cur }.map {
                 StintInfo(it.compound, it.ageAtStart + (minOf(it.lapEnd, cur - 1) - it.lapStart + 1).coerceAtLeast(0))
             },
-            laps = done.reversed().map { LapInfo(it.lap, fmtLap(it.duration), it.pitOut) }
+            laps = done.reversed().map { LapInfo(it.lap, fmtLap(it.duration), it.pitOut, sec(it.s1), sec(it.s2), sec(it.s3)) }
         )
     }
 

@@ -138,7 +138,7 @@ fun PullRefresh(vm: BaseVM, onRefresh: () -> Unit, content: @Composable () -> Un
     val state = rememberPullToRefreshState()
     val p = pal()
     PullToRefreshBox(
-        isRefreshing = refreshing, onRefresh = { vm.pull(onRefresh) }, state = state, modifier = Modifier.fillMaxSize(),
+        isRefreshing = refreshing, onRefresh = { com.racepocket.app.data.Updater.recheck(); vm.pull(onRefresh) }, state = state, modifier = Modifier.fillMaxSize(),
         indicator = {
             PullToRefreshDefaults.Indicator(
                 state = state, isRefreshing = refreshing, modifier = Modifier.align(Alignment.TopCenter),

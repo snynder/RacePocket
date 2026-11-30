@@ -16,6 +16,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.racepocket.app.data.Updater
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -184,7 +185,16 @@ fun AppRoot(settings: AppSettings) {
             }
         }
     ) { pad ->
-        Box(Modifier.padding(pad).fillMaxSize()) {
+        val update by Updater.state.collectAsState()
+        val showUpdate = (update is Updater.State.Available || update is Updater.State.Downloading || update is Updater.State.Ready) &&
+            entry?.destination?.route != Routes.MORE && entry?.destination?.route != Routes.SETTINGS
+        androidx.compose.foundation.layout.Column(Modifier.padding(pad).fillMaxSize()) {
+            // new version: banner above any screen (More and Settings already show the update box)
+            if (showUpdate) com.racepocket.app.ui.CardBox(
+                color = p.liveBg,
+                modifier = Modifier.padding(horizontal = 16.dp).padding(top = 12.dp)
+            ) { com.racepocket.app.ui.screens.UpdateBox(settings, showUpToDate = false) }
+        Box(Modifier.weight(1f).fillMaxSize()) {
             NavHost(nav, startDestination = Routes.HOME) {
                 composable(Routes.HOME) { HomeScreen(nav, settings) }
                 composable(Routes.STANDINGS) { StandingsScreen(nav) }
@@ -243,6 +253,7 @@ fun AppRoot(settings: AppSettings) {
                     }
                 }
             }
+        }
         }
     }
 }

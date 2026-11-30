@@ -178,10 +178,20 @@ fun DriverSheet(d: DriverDetail, onDismiss: () -> Unit) {
             Column {
                 Muted(stringResource(R.string.recent_laps), 11.sp)
                 if (d.laps.isEmpty()) Muted(stringResource(R.string.no_laps_yet), 12.sp, Modifier.padding(top = 6.dp))
+                // lap · time · S1 S2 S3 (sectors when known; best sector of the session so far in purple)
+                val withSectors = d.laps.any { it.s1.isNotBlank() || it.s2.isNotBlank() || it.s3.isNotBlank() }
+                if (withSectors && d.laps.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                    Box(Modifier.width(40.dp)); Box(Modifier.width(84.dp))
+                    (1..3).forEach { Muted("S$it", 10.sp, Modifier.weight(1f)) }
+                }
                 d.laps.take(20).forEach { l ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Mono("V${l.lap}", 12.sp, FontWeight.Normal, p.muted, Modifier.width(48.dp))
-                        Mono(l.time, 13.sp, FontWeight.Normal, if (l.time == r.best) p.green else p.text, Modifier.weight(1f))
+                        Mono(stringResource(R.string.lap_short, l.lap), 12.sp, FontWeight.Normal, p.muted, Modifier.width(40.dp))
+                        Mono(l.time, 13.sp, FontWeight.Normal, if (l.time == r.best) p.green else p.text, if (withSectors) Modifier.width(84.dp) else Modifier.weight(1f))
+                        if (withSectors) listOf(l.s1, l.s2, l.s3).forEachIndexed { i, sv ->
+                            val best = sv.isNotBlank() && sv == d.bestSectors.getOrNull(i)
+                            Mono(sv.ifBlank { "—" }, 11.sp, FontWeight.Normal, if (best) p.purple else p.muted, Modifier.weight(1f))
+                        }
                         if (l.pit) Text(stringResource(R.string.in_pit), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color_Amber)
                     }
                 }
@@ -199,7 +209,7 @@ fun RaceControlList(msgs: List<RaceMsg>, max: Int = 40) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
             msgs.take(max).forEach { m ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Mono(listOfNotNull(m.lap?.let { "V$it" }, m.time.takeIf { it.isNotBlank() }).joinToString(" · "), 10.sp, FontWeight.Normal, p.muted)
+                    Mono(listOfNotNull(m.lap?.let { stringResource(R.string.lap_short, it) }, m.time.takeIf { it.isNotBlank() }).joinToString(" · "), 10.sp, FontWeight.Normal, p.muted)
                     Text(m.text, fontSize = 11.sp, color = p.text, lineHeight = 15.sp)
                 }
             }

@@ -58,7 +58,13 @@ object Updater {
 
     fun repo(settings: AppSettings): String = settings.updateRepo.trim().ifEmpty { BuildConfig.UPDATE_REPO }
 
+    private var lastSettings: AppSettings? = null
+
+    /** Silent check with the settings of the last check (used by pull to refresh on any screen). */
+    fun recheck() { lastSettings?.let { check(it, silent = true) } }
+
     fun check(settings: AppSettings, silent: Boolean = false) {
+        lastSettings = settings
         val repo = repo(settings)
         if (repo.isBlank()) {
             if (!silent) state.value = State.Failed("no_repo")

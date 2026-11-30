@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,6 +58,7 @@ import com.racepocket.app.data.PitRow
 import com.racepocket.app.data.QualiRow
 import com.racepocket.app.data.Race
 import com.racepocket.app.data.ResultRow
+import com.racepocket.app.data.SeasonProgress
 import com.racepocket.app.data.Static
 import com.racepocket.app.data.TeamStanding
 import com.racepocket.app.data.TrackGeometry
@@ -104,10 +106,27 @@ data class StandingsData(val teams: List<TeamStanding>, val drivers: List<Driver
 /** Places gained since the previous round (positive = up). */
 fun posDelta(pos: String, prev: Int?): Int? = pos.toIntOrNull()?.let { now -> prev?.let { it - now } }
 
+/** Driver or team whose season is shown in the standings sheet. */
+data class ProgressTarget(val id: String, val team: Boolean, val title: String, val subtitle: String?, val flag: String, val color: Long)
+
 class StandingsVM : BaseVM() {
     val year = MutableStateFlow(Year.now().value)
     val data = MutableStateFlow<Load<StandingsData>>(Load.Loading)
+    val target = MutableStateFlow<ProgressTarget?>(null)
+    val progress = MutableStateFlow<Load<SeasonProgress>>(Load.Loading)
+    private var progressYear: Int? = null
     init { select(year.value) }
+
+    fun open(t: ProgressTarget) {
+        target.value = t
+        if (progressYear != year.value || progress.value is Load.Err) loadProgress()
+    }
+    fun close() { target.value = null }
+    fun loadProgress() {
+        val y = year.value
+        progressYear = y
+        load(progress) { SeasonProgress.load(y) }
+    }
     fun select(y: Int) {
         year.value = y
         load(data) {
@@ -125,7 +144,10 @@ fun StandingsScreen(nav: NavHostController) {
     val vm: StandingsVM = viewModel()
     val year by vm.year.collectAsState()
     val data by vm.data.collectAsState()
+    val target by vm.target.collectAsState()
+    val progress by vm.progress.collectAsState()
     val p = pal()
+    target?.let { t -> ProgressSheet(t, progress, onRetry = { vm.loadProgress() }) { vm.close() } }
     PullRefresh(vm, { vm.select(vm.year.value) }) {
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item {
@@ -145,7 +167,8 @@ fun StandingsScreen(nav: NavHostController) {
                                 Column {
                                     StandingRow(
                                         t.pos, teamColor(t.team.color), t.team.flag, t.team.name, null, Fmt.points(t.points), "${t.wins}",
-                                        posDelta(t.pos, prevTeams[t.team.id]), prevTeams.isNotEmpty()
+                                        posDelta(t.pos, prevTeams[t.team.id]), prevTeams.isNotEmpty(),
+                                        onClick = { vm.open(ProgressTarget(t.team.id, true, t.team.name, null, t.team.flag, t.team.color)) }
                                     )
                                     Box(Modifier.padding(start = ST_PAD + ST_POS + (if (prevTeams.isNotEmpty()) ST_DELTA else 0.dp), end = ST_PAD, bottom = 8.dp).fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(p.card2)) {
                                         Box(Modifier.fillMaxWidth(((t.points.toDoubleOrNull() ?: 0.0) / max).toFloat()).height(4.dp).background(teamColor(t.team.color)))
@@ -159,7 +182,8 @@ fun StandingsScreen(nav: NavHostController) {
                                 Divider()
                                 StandingRow(
                                     d.pos, teamColor(d.team?.color ?: 0xFF8A929C), d.driver.flag, d.driver.name, d.team?.name, Fmt.points(d.points), "${d.wins}",
-                                    posDelta(d.pos, prevDrivers[d.driver.id]), prevDrivers.isNotEmpty()
+                                    posDelta(d.pos, prevDrivers[d.driver.id]), prevDrivers.isNotEmpty(),
+                                    onClick = { vm.open(ProgressTarget(d.driver.id, false, d.driver.name, d.team?.name, d.driver.flag, d.team?.color ?: 0xFF8A929C)) }
                                 )
                             }
                         }
@@ -203,10 +227,13 @@ fun StandingsColumns(nameLabel: String, showDelta: Boolean, modifier: Modifier =
 @Composable
 fun StandingRow(
     pos: String, color: androidx.compose.ui.graphics.Color, flag: String, title: String, subtitle: String?,
-    points: String, wins: String?, delta: Int?, showDelta: Boolean
+    points: String, wins: String?, delta: Int?, showDelta: Boolean, onClick: (() -> Unit)? = null
 ) {
     val p = pal()
-    Row(Modifier.fillMaxWidth().padding(horizontal = ST_PAD, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = ST_PAD, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Text(pos, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = p.text, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.width(ST_POS))
         if (showDelta) {
             val d = delta ?: 0
@@ -226,6 +253,79 @@ fun StandingRow(
         }
         Mono(points, 13.sp, FontWeight.Bold, modifier = Modifier.width(ST_PTS), align = TextAlign.Center)
         if (wins != null) Mono(wins, 12.sp, FontWeight.Normal, p.muted, Modifier.width(ST_WINS), TextAlign.Center)
+    }
+}
+
+private val PG_ROUND = 22.dp
+private val PG_RES = 48.dp
+private val PG_PTS = 40.dp
+private val PG_CHAMP = 44.dp
+
+/** One line of the race-by-race sheet. */
+private data class ProgressLine(val round: Int, val flag: String, val name: String, val sub: String?, val result: String, val bad: Boolean, val points: String, val champ: String)
+
+private fun fmtPts(x: Double): String = if (x % 1.0 == 0.0) x.toLong().toString() else x.toString()
+
+/** Season race by race for a driver (result, points, championship place after it) or a team (drivers, points, place). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProgressSheet(t: ProgressTarget, progress: Load<SeasonProgress>, onRetry: () -> Unit, onDismiss: () -> Unit) {
+    val p = pal()
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = p.card) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                TeamBar(teamColor(t.color), 36.dp)
+                Flag(t.flag, 20.sp)
+                Column(Modifier.weight(1f)) {
+                    FitText(t.title, 18.sp, color = p.text, fontWeight = FontWeight.ExtraBold)
+                    if (!t.subtitle.isNullOrBlank()) Muted(t.subtitle, 12.sp, maxLines = 1)
+                }
+            }
+            LoadBox(progress, onRetry) { prog ->
+                val lines = if (t.team) prog.team(t.id).map { l ->
+                    ProgressLine(
+                        l.race.round, l.race.flag, Fmt.raceName(l.race.name),
+                        l.drivers.joinToString(" · ") { (code, res) -> "$code $res" }.ifBlank { null },
+                        "", false, fmtPts(l.points), l.champPosition?.let { "P$it" } ?: "—"
+                    )
+                } else prog.driver(t.id).map { l ->
+                    ProgressLine(
+                        l.race.round, l.race.flag, Fmt.raceName(l.race.name),
+                        l.sprintPosition?.let { stringResource(R.string.progress_sprint, it) },
+                        l.position?.let { "P$it" } ?: l.status.ifBlank { "—" }, l.position == null,
+                        fmtPts(l.points), l.champPosition?.let { "P$it" } ?: "—"
+                    )
+                }
+                if (lines.isEmpty()) EmptyBox(stringResource(R.string.progress_none))
+                else Column {
+                    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.Bottom) {
+                        Box(Modifier.width(PG_ROUND))
+                        Text("GP", fontSize = 10.sp, color = p.muted, maxLines = 1, modifier = Modifier.weight(1f))
+                        if (!t.team) Text(stringResource(R.string.progress_result), fontSize = 10.sp, color = p.muted, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.width(PG_RES))
+                        Text(stringResource(R.string.pts), fontSize = 10.sp, color = p.muted, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.width(PG_PTS))
+                        Text(stringResource(R.string.progress_champ), fontSize = 10.sp, color = p.muted, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.width(PG_CHAMP))
+                    }
+                    lines.forEach { l ->
+                        Divider()
+                        Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Mono("${l.round}", 11.sp, FontWeight.Normal, p.muted, Modifier.width(PG_ROUND))
+                            Flag(l.flag, 13.sp)
+                            Column(Modifier.weight(1f).padding(start = 6.dp)) {
+                                FitText(l.name, 13.sp, color = p.text, fontWeight = FontWeight.SemiBold)
+                                if (l.sub != null) Muted(l.sub, 10.sp, maxLines = 1)
+                            }
+                            if (!t.team) Mono(l.result, 12.sp, FontWeight.Bold, if (l.bad) p.accentText else p.text, Modifier.width(PG_RES), TextAlign.Center)
+                            Mono(l.points, 12.sp, FontWeight.Bold, modifier = Modifier.width(PG_PTS), align = TextAlign.Center)
+                            Mono(l.champ, 12.sp, FontWeight.Normal, p.muted, Modifier.width(PG_CHAMP), TextAlign.Center)
+                        }
+                    }
+                    Muted(stringResource(R.string.progress_note), 10.sp, Modifier.padding(top = 8.dp))
+                }
+            }
+        }
     }
 }
 

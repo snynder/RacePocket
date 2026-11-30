@@ -265,7 +265,8 @@ data class DriverDetail(
 )
 
 data class StintInfo(val compound: String?, val laps: Int?)
-data class LapInfo(val lap: Int, val time: String, val pit: Boolean = false)
+/** One lap in the driver sheet; sectors blank when not known (the live feed only keeps the latest lap). */
+data class LapInfo(val lap: Int, val time: String, val pit: Boolean = false, val s1: String = "", val s2: String = "", val s3: String = "")
 
 data class RaceMsg(val time: String, val lap: Int?, val text: String, val flag: String?)
 
