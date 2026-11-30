@@ -267,35 +267,43 @@ object Jolpica {
         statsFromRaces(r.await(), "Results", q.await(), true)
     }
 
+    /** Points from every race and sprint result (Jolpica no longer gives standings without a season). */
+    private suspend fun careerPoints(path: String): Double = coroutineScope {
+        val r = async { racesPaged("$path/results.json", "Results") }
+        val s = async { runCatching { racesPaged("$path/sprint.json", "SprintResults") }.getOrDefault(emptyList()) }
+        r.await().sumOf { x -> x["Results"].arr().sumOf { it.child("points").dbl() ?: 0.0 } } +
+            s.await().sumOf { x -> x["SprintResults"].arr().sumOf { it.child("points").dbl() ?: 0.0 } }
+    }
+
     suspend fun driverCareerStats(id: String): StatLine = coroutineScope {
-        val standings = async { mr("drivers/$id/driverStandings.json?limit=100").path("StandingsTable", "StandingsLists").arr() }
+        val points = async { careerPoints("drivers/$id") }
+        val champs = async { champions() }
         val wins = async { total("drivers/$id/results/1.json") }
         val p2 = async { total("drivers/$id/results/2.json") }
         val p3 = async { total("drivers/$id/results/3.json") }
         val poles = async { total("drivers/$id/qualifying/1.json") }
         val fl = async { total("drivers/$id/fastest/1/results.json") }
         val starts = async { total("drivers/$id/results.json") }
-        val s = standings.await().map { it.child("DriverStandings").arr().firstOrNull() }
         StatLine(
-            points = s.sumOf { it.child("points").dbl() ?: 0.0 },
+            points = points.await(),
             wins = wins.await(), podiums = wins.await() + p2.await() + p3.await(), poles = poles.await(),
-            fastest = fl.await(), starts = starts.await(), titles = s.count { it.child("position").str() == "1" }
+            fastest = fl.await(), starts = starts.await(), titles = champs.await().values.count { it.driver == id }
         )
     }
 
     suspend fun teamCareerStats(id: String): StatLine = coroutineScope {
-        val standings = async { mr("constructors/$id/constructorStandings.json?limit=100").path("StandingsTable", "StandingsLists").arr() }
+        val points = async { careerPoints("constructors/$id") }
+        val champs = async { champions() }
         val wins = async { total("constructors/$id/results/1.json") }
         val p2 = async { total("constructors/$id/results/2.json") }
         val p3 = async { total("constructors/$id/results/3.json") }
         val poles = async { total("constructors/$id/qualifying/1.json") }
         val fl = async { total("constructors/$id/fastest/1/results.json") }
         val races = async { total("constructors/$id/races.json") }
-        val s = standings.await().map { it.child("ConstructorStandings").arr().firstOrNull() }
         StatLine(
-            points = s.sumOf { it.child("points").dbl() ?: 0.0 },
+            points = points.await(),
             wins = wins.await(), podiums = wins.await() + p2.await() + p3.await(), poles = poles.await(),
-            fastest = fl.await(), starts = races.await(), titles = s.count { it.child("position").str() == "1" }
+            fastest = fl.await(), starts = races.await(), titles = champs.await().values.count { it.constructor == id }
         )
     }
 
@@ -326,19 +334,43 @@ object Jolpica {
         val streaks: List<Triple<DriverRef, Int, String>>
     )
 
+    private var championsCache: Map<Int, Champions.Champ>? = null
+
+    /**
+     * Champion of every finished season: the fixed table up to [Champions.LAST_YEAR], then each later season
+     * read from Jolpica once its last race is over (Jolpica now needs a season for standings).
+     */
+    suspend fun champions(): Map<Int, Champions.Champ> {
+        championsCache?.let { return it }
+        val out = Champions.table.toMutableMap()
+        val now = java.time.Instant.now()
+        for (y in Champions.LAST_YEAR + 1..java.time.Year.now().value) {
+            val over = runCatching { calendar(y).lastOrNull()?.isFinished(now) == true }.getOrDefault(false)
+            if (!over) continue
+            val d = standingsList(y, null, "driverStandings")?.child("DriverStandings").arr().firstOrNull() ?: continue
+            val c = runCatching { standingsList(y, null, "constructorStandings")?.child("ConstructorStandings").arr().firstOrNull() }.getOrNull()
+            out[y] = Champions.Champ(
+                d.path("Driver", "driverId").str() ?: continue,
+                d.child("Constructors").arr().lastOrNull().child("constructorId").str() ?: "",
+                c?.path("Constructor", "constructorId").str()
+            )
+        }
+        return out.also { championsCache = it }
+    }
+
     suspend fun records(): Records = coroutineScope {
-        val dChamp = async { mr("driverStandings/1.json?limit=100").path("StandingsTable", "StandingsLists").arr() }
-        val cChamp = async { mr("constructorStandings/1.json?limit=100").path("StandingsTable", "StandingsLists").arr() }
+        val champs = async { champions() }
         val winsAll = async { racesPaged("results/1.json", "Results") }
         val poleAll = async { racesPaged("grid/1/results.json", "Results") }
-        val teamByYear = cChamp.await().associate { (it.child("season").int() ?: 0) to it.child("ConstructorStandings").arr().firstOrNull()?.child("Constructor")?.let { c -> teamRef(c) } }
-        val champions = dChamp.await().mapNotNull { l ->
-            val y = l.child("season").int() ?: return@mapNotNull null
-            val s = l.child("DriverStandings").arr().firstOrNull() ?: return@mapNotNull null
-            Champion(y, driverRef(s.child("Driver")), s.child("Constructors").arr().lastOrNull()?.let { teamRef(it) }, teamByYear[y])
-        }.sortedByDescending { it.year }
         val winRows = winsAll.await().sortedBy { (it["season"].int() ?: 0) * 100 + (it["round"].int() ?: 0) }
             .mapNotNull { r -> r["Results"].arr().firstOrNull()?.let { (r["season"].int() ?: 0) to resultRow(it) } }
+        // every champion won at least one race in their title year, so the winners give names, flags and teams
+        val drivers = winRows.associate { it.second.driver.id to it.second.driver }
+        val teams = winRows.associate { it.second.team.id to it.second.team }
+        val champions = champs.await().mapNotNull { (y, c) ->
+            val d = drivers[c.driver] ?: return@mapNotNull null
+            Champion(y, d, teams[c.driverTeam], c.constructor?.let { teams[it] })
+        }.sortedByDescending { it.year }
         val streaks = mutableListOf<Triple<DriverRef, Int, String>>()
         var i = 0
         while (i < winRows.size) {
