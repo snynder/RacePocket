@@ -304,7 +304,14 @@ fun HomeScreen(nav: NavHostController, settings: AppSettings) {
     LaunchedEffect(current != null) { vm.watchLive(current != null) }
     val dot = current?.let { liveDotState(it.second, liveView, now) }
     val update by Updater.state.collectAsState()
-    // the check for a new version runs in AppRoot, for the whole app
+    // New-version check: AppRoot checks when the app comes to the front and every 10 minutes;
+    // here it also checks each time Home is shown again (coming back from another tab).
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) Updater.check(settings, silent = true) }
+        lifecycle.addObserver(obs)
+        onDispose { lifecycle.removeObserver(obs) }
+    }
 
     PullRefresh(vm, { vm.refresh() }) {
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
